@@ -416,46 +416,40 @@ class Condition:
         # Next, take any negative values for the existing data and copy them to the 
         # +180 phi angle (the complementary angle)
         # Also delete the negative data from the existing phi, so all angles only have postive entries
+        # Convert negative radii to positive radii at complementary angles
         angles_to_add = []
-        all_rs = set([0.0])
+        all_rs = {0.0}
+
         for angle in angles_with_data:
-            if angle <= 180:
-                comp_angle = angle + 180
 
-            if (comp_angle not in angles_with_data) and (comp_angle <= 360) and (comp_angle not in angles_to_add):
+            comp_angle = (angle + 180) % 360
 
-                data = deepcopy(self.data[angle])
-                rs = list(deepcopy(self.data[angle]).keys())
+            negative_rs = [
+                r for r in self.data[angle]
+                if r < 0
+            ]
 
-                for r in rs:
-                    
-                    if r > 0:
-                        all_rs.add(r)
-                        data.pop(r)
-                
-                for r in rs:
-                    if r < 0:
-                        data[-r] = self.data[angle].pop(r)
-                        data.pop(r)
-                    
-                    elif r == 0:
-                        pass
-                
-                self.data[angle].update({1.0: deepcopy(zero_data)}) 
+            if negative_rs:
 
-                # There should always be data at r/R 0 so we can plot contours
-                try: 
-                    dummy = self.data[angle][0.0]
-                except:
-                    self.data[angle].update({0.0: deepcopy(zero_data)})  # just in case
+                if comp_angle not in self.data:
+                    self.data[comp_angle] = {}
+                    angles_to_add.append(comp_angle)
 
+                for r in negative_rs:
+                    self.data[comp_angle][-r] = self.data[angle].pop(r)
 
-                self.data.update({comp_angle: {}})
-                self.data[comp_angle].update( {1.0: deepcopy(zero_data)} )
-                self.data[comp_angle].update( data )
-                
+                    all_rs.add(-r)
 
-                angles_to_add.append(comp_angle)
+            for r in self.data[angle]:
+                if r > 0:
+                    all_rs.add(r)
+
+            self.data[angle].setdefault(0.0, deepcopy(zero_data))
+            self.data[angle].setdefault(1.0, deepcopy(zero_data))
+
+            if comp_angle in self.data:
+                self.data[comp_angle].setdefault(0.0, deepcopy(zero_data))
+                self.data[comp_angle].setdefault(1.0, deepcopy(zero_data))
 
         angles_with_data += angles_to_add
         if debug: print('Angles with data after comp_angle: ', angles_with_data, file=debugFID)
@@ -514,8 +508,10 @@ class Condition:
             max_points = -1
 
             for angle in angles_with_data:
-                
-                if angle + 180 not in angles_with_data:
+
+                comp_angle = (angle + 180) % 360
+
+                if comp_angle not in angles_with_data:
                     continue
 
                 n_points = sum(
@@ -533,7 +529,9 @@ class Condition:
                 raise ValueError("No complementary angle pair found for avg_axisym.")
 
             temp_data = deepcopy(self.data[ref_angle])
-            comp_data = deepcopy(self.data[ref_angle + 180])
+            comp_data = deepcopy(
+                self.data[(ref_angle + 180) % 360]
+            )
 
             avg_data = {}
 

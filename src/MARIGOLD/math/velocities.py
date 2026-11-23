@@ -1,7 +1,7 @@
 from ..config import *
 from .operations import *
 
-def approx_vf(cond, n=7, overwrite_vf=False, verbose=True, method='nonuniform', avg_method='legacy') -> float:
+def approx_vf(cond, n=7, overwrite_vf=False, verbose=True, method='uniform', avg_method='simpson') -> float:
     """
     Approximate liquid velocity using a 1/n power-law profile.
 
@@ -56,9 +56,9 @@ def approx_vf(cond, n=7, overwrite_vf=False, verbose=True, method='nonuniform', 
                     print("Warning: Overwriting vf with approximated vf")
                     verbose = False
 
-                midas_dict['vf'] = vf_approx
-
-            midas_dict['vf_approx'] = vf_approx
+                midas_dict.update({'vf': vf_approx})
+            
+            midas_dict.update({'vf_approx': vf_approx})
 
     return area_avg(cond, 'vf_approx', method=avg_method)
 
