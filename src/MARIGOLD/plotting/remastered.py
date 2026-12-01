@@ -11,11 +11,114 @@ _DEFAULT_COLORS = [
 _DEFAULT_MARKERS = ["o", "s", "^", "D", "v"]
 _DEFAULT_LINESTYLES = ["--", "-"]
 
+_AREA_AVG_LABELS = {
+    "alpha": r"\alpha",
+    "ai":    r"a_i",
+    "Dsm1":  r"D_{sm,1}",
+    "ug1":   r"v_g",
+    "vf":    r"v_f",
+    "vr":    r"v_r",
+    "vgj":   r"v_{gj}",
+}
+
 def _safe_get(midas_dict, key, default=np.nan):
     try:
         return midas_dict[key]
     except Exception:
         return default
+
+def _format_area_avg(
+    cond,
+    param,
+    *,
+    method="legacy",
+    weighted=False,
+    label=None,
+    fmt=".4g",
+):
+    if label is None:
+        label = _AREA_AVG_LABELS.get(
+            param,
+            param.replace("_", r"\_"),
+        )
+
+    label = label.strip("$")
+
+    if weighted:
+        value = void_area_avg(cond, param, method=method)
+        symbol = rf"\langle\langle {label}\rangle\rangle"
+    else:
+        value = area_avg(cond, param, method=method)
+        symbol = rf"\langle {label}\rangle"
+
+    return rf"${symbol} = {value:{fmt}}$"
+
+def _annotate_area_avg(
+    ax,
+    text,
+    *,
+    loc="best",
+    fs=10,
+    contour=False,
+):
+    if contour:
+
+        return ax.text(
+            0.02,
+            0.02,
+            text,
+            transform=ax.transAxes,
+            ha="left",
+            va="bottom",
+            fontsize=fs,
+            color="black",
+            zorder=20,
+            bbox=dict(
+                facecolor="white",
+                edgecolor="none",
+                pad=2,
+            ),
+        )
+
+    else:
+
+        # AnchoredText does not support automatic "best" placement.
+        # Use the legend placement algorithm for this case.
+        if loc == "best":
+
+            from matplotlib.lines import Line2D
+            from matplotlib.legend import Legend
+
+            annotation = Legend(
+                ax,
+                [Line2D([], [], linestyle="None")],
+                [text],
+                loc="best",
+                fontsize=fs,
+                handlelength=0,
+                handletextpad=0,
+                frameon=True,
+                facecolor="white",
+                edgecolor="none",
+                framealpha=1,
+            )
+
+        else:
+
+            annotation = AnchoredText(
+                text,
+                loc=loc,
+                prop=dict(size=fs),
+                frameon=True,
+                borderpad=0.5,
+            )
+
+            annotation.patch.set_facecolor("white")
+            annotation.patch.set_edgecolor("none")
+
+        ax.add_artist(annotation)
+
+        return annotation
 
 def plot_params(
     cond,
@@ -39,6 +142,13 @@ def plot_params(
     close: bool = True,
     db_label: str | None = None,    # currently unused
     style=None,
+    show_area_avg: bool = True,
+    area_avg_method: str = "trapezoid",
+    area_avg_weighted: bool = False,
+    area_avg_label: str | None = None,
+    area_avg_fmt: str = ".4g",
+    area_avg_loc: str = "best",
+    area_avg_fs: int | None = None,
 ):
     created_fig = ax is None
 
@@ -179,6 +289,25 @@ def plot_params(
     if legend_phi and plotted_any:
         ax.legend(loc="best", edgecolor="white")
 
+    # Area-averaged value
+    if show_area_avg and plotted_any:
+
+        avg_text = _format_area_avg(
+            cond,
+            y_param,
+            method=area_avg_method,
+            weighted=area_avg_weighted,
+            label=area_avg_label,
+            fmt=area_avg_fmt,
+        )
+
+        _annotate_area_avg(
+            ax,
+            avg_text,
+            loc=area_avg_loc,
+            fs=area_avg_fs if area_avg_fs is not None else fs,
+        )
+
     if created_fig:
         if show:
             plt.show()
@@ -211,6 +340,13 @@ def plot_stack(
     fs: int = 10,
     show: bool = True,
     close: bool = True,
+    show_area_avg: bool = True,
+    area_avg_method: str = "trapezoid",
+    area_avg_weighted: bool = False,
+    area_avg_label: str | None = None,
+    area_avg_fmt: str = ".4g",
+    area_avg_loc: str = "best",
+    area_avg_fs: int | None = None,
 ):
     if labels is None:
         labels = [str(cond) for cond in conds]
@@ -387,6 +523,31 @@ def plot_stack(
 
     elif legend_stack and plotted_any:
         ax.legend(loc="best", edgecolor="white")
+
+    # Area-averaged values
+    if show_area_avg and plotted_any:
+
+        avg_lines = []
+
+        for cond, label in zip(conds, labels):
+
+            avg_text = _format_area_avg(
+                cond,
+                y_param,
+                method=area_avg_method,
+                weighted=area_avg_weighted,
+                label=area_avg_label,
+                fmt=area_avg_fmt,
+            )
+
+            avg_lines.append(f"{label}: {avg_text}")
+
+        _annotate_area_avg(
+            ax,
+            "\n".join(avg_lines),
+            loc=area_avg_loc,
+            fs=area_avg_fs if area_avg_fs is not None else fs,
+        )
 
     if created_fig:
         if show:
@@ -932,6 +1093,12 @@ def plot_contour2(
     ax=None,
     fig=None,
     add_colorbar=True,
+    show_area_avg: bool = True,
+    area_avg_method: str = "trapezoid",
+    area_avg_weighted: bool = False,
+    area_avg_label: str | None = None,
+    area_avg_fmt: str = ".4g",
+    area_avg_fs: int | None = None,
 ):
     """
     Draw a contour plot for `param` from a condition object.
@@ -1110,6 +1277,29 @@ def plot_contour2(
     if title:
         ax.set_title(title_str if title_str else str(cond))
 
+    # Area-averaged value
+    if show_area_avg:
+
+        avg_text = _format_area_avg(
+            cond,
+            param,
+            method=area_avg_method,
+            weighted=area_avg_weighted,
+            label=area_avg_label,
+            fmt=area_avg_fmt,
+        )
+
+        _annotate_area_avg(
+            ax,
+            avg_text,
+            fs=(
+                area_avg_fs
+                if area_avg_fs is not None
+                else font_size
+            ),
+            contour=True,
+        )
+
     if created_fig:
         fig.tight_layout()
         if show:
@@ -1175,6 +1365,12 @@ def plot_contour_grid(
     sort_key=None,
     on_duplicate="last",
     suppress_title=False,
+    show_area_avg: bool = True,
+    area_avg_method: str = "trapezoid",
+    area_avg_weighted: bool = False,
+    area_avg_label: str | None = None,
+    area_avg_fmt: str = ".4g",
+    area_avg_fs: int | None = None,
 ):
     import matplotlib.pyplot as plt
     import numpy as np
@@ -1357,6 +1553,12 @@ def plot_contour_grid(
                         ax=ax,
                         fig=fig,
                         title=False,
+                        show_area_avg=show_area_avg,
+                        area_avg_method=area_avg_method,
+                        area_avg_weighted=area_avg_weighted,
+                        area_avg_label=area_avg_label,
+                        area_avg_fmt=area_avg_fmt,
+                        area_avg_fs=area_avg_fs,
                     )
                     mappable = mpbl
 

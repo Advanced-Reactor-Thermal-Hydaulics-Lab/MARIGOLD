@@ -526,12 +526,41 @@ class Condition:
                     max_points = n_points
 
             if ref_angle is None:
-                raise ValueError("No complementary angle pair found for avg_axisym.")
 
-            temp_data = deepcopy(self.data[ref_angle])
-            comp_data = deepcopy(
-                self.data[(ref_angle + 180) % 360]
-            )
+                # No complementary pair exists.
+                # Fall back to axisymmetric mirroring using the
+                # angle with the most populated measurement points.
+
+                if not angles_with_data:
+                    raise ValueError("No populated angles found for avg_axisym.")
+
+                ref_angle = max(
+                    angles_with_data,
+                    key=lambda angle: (
+                        sum(
+                            is_populated(point)
+                            for point in self.data[angle].values()
+                        ),
+                        angle == observer
+                    )
+                )
+
+                if debug:
+                    print(
+                        f"No complementary angle pair found for {self.name}. "
+                        f"Falling back to axisym using {ref_angle} degrees.",
+                        file=debugFID
+                    )
+
+                temp_data = deepcopy(self.data[ref_angle])
+                comp_data = {}
+
+            else:
+
+                temp_data = deepcopy(self.data[ref_angle])
+                comp_data = deepcopy(
+                    self.data[(ref_angle + 180) % 360]
+                )
 
             avg_data = {}
 
