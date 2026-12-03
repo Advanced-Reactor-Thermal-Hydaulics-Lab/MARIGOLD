@@ -345,7 +345,7 @@ class Condition:
                     print("\t\t", midas_output)
         return
 
-    def mirror(self, method = 'sym90', sym90 = False, axisym = False, uniform_rmesh = False, uniform_rmesh_fill = 'interp', force_remirror=False, observer=90) -> None:
+    def mirror(self, method = 'sym90', sym90 = False, axisym = False, uniform_rmesh = False, uniform_rmesh_fill = 'interp', force_remirror=False, observer=90, avg_with_zero=False) -> None:
         """Mirrors data, so we have data for every angle.
 
         Typically, data is only recorded in one or two quadrants of the pipe cross section. This function copies that data across specified lines of symmetry to ensure data is present at every angle
@@ -363,6 +363,7 @@ class Condition:
          - ``uniform_rmesh``: ensure every angle has data for every r/R point. Will linearly interpolate when data on either side is available. This only  considers the +r/R mesh. Defaults to False.
          - ``uniform_rmesh_fill``: what to fill in for ``uniform_rmesh``. Defaults to 'interp'. Could also be 0.
          - ``force_remirror``: this overrides the typical behavior of exiting if ``mirror`` has been called before. Defaults to False.
+         - ``avg_with_zero``: When using ``avg_axisym``, average populated measurement points with zero if their corresponding point at the complementary angle is missing or unpopulated. If False, retain the populated measurement point without averaging. Defaults to False.
         """
         #  Mirrors data, so we have data for every angle
 
@@ -467,40 +468,51 @@ class Condition:
         elif axisym:
             method = 'axisym'
 
-        if method == 'axisym':
-
-            # Initial guess, prioritize 90 (DHK)
-            if observer in angles_with_data:
-                ref_angle = observer
-            else:
-                ref_angle = angles_with_data[0]
-
-            # Find the reference angle with the most data
-            for angle in angles_with_data:
-                if len(self.data[ref_angle].keys()) < len(self.data[angle].keys()):
-                    ref_angle = angle
-            
-            for angle in self._angles:
-                data = deepcopy( self.data[ref_angle] )
-                
-                data.update({1.0: deepcopy(zero_data)}) 
-                self.data.update({angle: {}})
-                self.data[angle].update( data )
-
-        elif method.lower() == 'avg_axisym':
-
-            def is_populated(midas_dict):
-                if not midas_dict:
-                    return False
-
-                for param in ('alpha', 'ai', 'ug1'):
-                    val = midas_dict.get(param, 0)
-
-                    if val is not None and np.isfinite(val) and val != 0:
-                        return True
-
+        def is_populated(midas_dict):
+            if not midas_dict:
                 return False
 
+            for param in ('alpha', 'ai', 'ug1'):
+                val = midas_dict.get(param, 0)
+
+                if val is not None and np.isfinite(val) and val != 0:
+                    return True
+
+            return False
+
+        if method.lower() == 'axisym':
+
+            if not angles_with_data:
+                raise ValueError("No populated angles found for axisym.")
+
+            # Select the angle with the most populated measurement points.
+            # Prioritize the observer angle in the event of a tie.
+            ref_angle = max(
+                angles_with_data,
+                key=lambda angle: (
+                    sum(
+                        is_populated(point)
+                        for point in self.data[angle].values()
+                    ),
+                    angle == observer
+                )
+            )
+
+            if debug:
+                print(
+                    f"Using {ref_angle} degrees for axisym mirroring "
+                    f"of {self.name}.",
+                    file=debugFID
+                )
+
+            data = deepcopy(self.data[ref_angle])
+            data[1.0] = deepcopy(zero_data)
+
+            for angle in self._angles:
+                self.data[angle] = deepcopy(data)
+
+        elif method.lower() == 'avg_axisym':
+            
             # Select the complementary pair with the most populated points
             # Prioritize the observer angle in the event of a tie
 
@@ -594,11 +606,20 @@ class Condition:
                         elif param in comp_point:
                             avg_data[rstar][param] = deepcopy(comp_point[param])
 
-                elif ref_valid:
-                    avg_data[rstar] = deepcopy(ref_point)
+                elif ref_valid or comp_valid:
 
-                elif comp_valid:
-                    avg_data[rstar] = deepcopy(comp_point)
+                    valid_point = ref_point if ref_valid else comp_point
+
+                    avg_data[rstar] = deepcopy(valid_point)
+
+                    if avg_with_zero:
+                        for param, value in valid_point.items():
+
+                            if param in coordinate_params:
+                                continue
+
+                            if isinstance(value, (int, float, np.number)):
+                                avg_data[rstar][param] = value / 2
 
                 else:
                     # Preserve existing artificial points and their parameters
